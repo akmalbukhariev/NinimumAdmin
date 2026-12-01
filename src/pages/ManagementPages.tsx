@@ -25,6 +25,7 @@ import { TextField } from '../components/AdminField';
 import AddRounded from '@mui/icons-material/AddRounded';
 import EditRounded from '@mui/icons-material/EditRounded';
 import DeleteRounded from '@mui/icons-material/DeleteRounded';
+import AddPhotoAlternateRounded from '@mui/icons-material/AddPhotoAlternateRounded';
 import RefreshRounded from '@mui/icons-material/RefreshRounded';
 import VisibilityRounded from '@mui/icons-material/VisibilityRounded';
 import { useAuth } from '../auth/AuthProvider';
@@ -1056,6 +1057,8 @@ export function PromotionsPage(){
   const [editProductId,setEditProductId]=useState<number|string>('');
   const [selectedProductIds,setSelectedProductIds]=useState<number[]>([]);
   const [editOpen,setEditOpen]=useState(false);
+  const [editImage,setEditImage]=useState<string>('');
+  const [uploading,setUploading]=useState(false);
 
   const load=useCallback(async()=>{
     setLoading(true);
@@ -1089,7 +1092,7 @@ export function PromotionsPage(){
     setSaving(true);
     setError(null);
     try{
-      await api.replaceBanners(token,next.map((item,index)=>({product_id:Number(item.product_id),sort_order:index+1})));
+      await api.replaceBanners(token,next.map((item,index)=>({product_id:Number(item.product_id),banner_image:item.banner_image||null,sort_order:index+1})));
       await load();
       return true;
     }catch(e){
@@ -1103,6 +1106,7 @@ export function PromotionsPage(){
   const openAdd=()=>{
     setEditIndex(null);
     setEditProductId('');
+    setEditImage('');
     setSelectedProductIds([]);
     setEditOpen(true);
   };
@@ -1110,6 +1114,7 @@ export function PromotionsPage(){
   const openEdit=(index:number)=>{
     setEditIndex(index);
     setEditProductId(Number(banners[index].product_id));
+    setEditImage(String(banners[index].banner_image||''));
     setSelectedProductIds([]);
     setEditOpen(true);
   };
@@ -1130,11 +1135,12 @@ export function PromotionsPage(){
         product_name:selected.name,
         image_url:selected.image_url,
         price:selected.price,
+        banner_image:selectedProducts.length===1&&editImage?editImage:null,
         sort_order:banners.length+index+1,
         is_active:true,
       }))];
       const saved=await saveBannerList(next);
-      if(saved){setEditOpen(false);setSelectedProductIds([]);}
+      if(saved){setEditOpen(false);setSelectedProductIds([]);setEditImage('');}
       return;
     }
 
@@ -1146,7 +1152,7 @@ export function PromotionsPage(){
       setError(l('Bu mahsulot bannerda allaqachon mavjud.','Этот товар уже добавлен в баннер.','This product is already in the banner.'));
       return;
     }
-    const ok=await confirm({message:l('Ushbu banner mahsulotini almashtirishga ishonchingiz komilmi?','Заменить товар в этом баннере?','Replace this banner product?')});
+    const ok=await confirm({message:l('Banner o‘zgarishlarini saqlaysizmi?','Сохранить изменения баннера?','Save the banner changes?')});
     if(!ok)return;
     const next=[...banners];
     next[editIndex]={
@@ -1155,11 +1161,22 @@ export function PromotionsPage(){
       product_name:selected.name,
       image_url:selected.image_url,
       price:selected.price,
+      banner_image:editImage||null,
       sort_order:editIndex+1,
       is_active:true,
     };
     const saved=await saveBannerList(next);
-    if(saved){setEditOpen(false);setEditIndex(null);setEditProductId('');}
+    if(saved){setEditOpen(false);setEditIndex(null);setEditProductId('');setEditImage('');}
+  };
+
+  const pickImage=async(file?:File|null)=>{
+    if(!file)return;
+    if(!/^image\/(jpeg|png)$/.test(file.type)){setError(l('JPG yoki PNG rasm tanlang.','Выберите JPG или PNG.','Choose a JPG or PNG picture.'));return;}
+    if(file.size>5*1024*1024){setError(errorText({message:'BANNER_IMAGE_TOO_LARGE'},l));return;}
+    setUploading(true);setError(null);
+    try{const r=await api.uploadBannerImage(token,file);setEditImage(r.banner_image);}
+    catch(e){setError(errorText(e,l));}
+    finally{setUploading(false);}
   };
 
   const removeBanner=async(index:number)=>{
@@ -1183,6 +1200,27 @@ export function PromotionsPage(){
     Number(product.id)===Number(editProductId)||!bannerProductIds.has(Number(product.id))
   );
   const selectedProducts=products.filter(product=>selectedProductIds.includes(Number(product.id)));
+  const imageAllowed=editIndex!==null||selectedProductIds.length===1;
+  const imageSection=<>
+    <Box sx={{mt:3}}>
+            <Typography sx={{fontWeight:800}}>{l('Banner rasmi (sayt uchun)','Картинка баннера (для сайта)','Banner picture (website)')}</Typography>
+            {!imageAllowed&&<Typography variant="body2" sx={{color:'warning.main',mt:.5}}>{l('Rasm qo‘shish uchun bitta mahsulot tanlang (har bir banner — bitta rasm).','Чтобы добавить картинку, выберите один товар (один баннер — одна картинка).','Select one product to add a picture (one banner — one picture).')}</Typography>}
+            <Typography variant="body2" sx={{color:'text.secondary',mt:.5,mb:1.5}}>{l('Tavsiya: 1240 × 340 px (yoki 2480 × 680), JPG yoki PNG, 5 MB gacha. Matn va mahsulotni rasm ichida tayyorlang. Rasm bo‘lmasa, mahsulot surati qizil fonda ko‘rsatiladi.','Рекомендуем 1240 × 340 px (или 2480 × 680), JPG или PNG, до 5 МБ. Текст и товар — внутри картинки. Без картинки показывается фото товара на красном фоне.','Recommended 1240 × 340 px (or 2480 × 680), JPG or PNG, up to 5 MB. Put the text and product inside the picture. Without a picture the product photo is shown on a red card.')}</Typography>
+            <Box sx={{position:'relative',width:'100%',aspectRatio:'1240 / 340',borderRadius:2,overflow:'hidden',border:'1px dashed',borderColor:'divider',bgcolor:'grey.50',display:'flex',alignItems:'center',justifyContent:'center'}}>
+              {editImage
+                ?<Box component="img" src={api.imageUrl(editImage)} alt="" sx={{width:'100%',height:'100%',objectFit:'cover'}}/>
+                :<Typography sx={{color:'text.secondary'}}>{l('Rasm yuklanmagan','Картинка не загружена','No picture yet')}</Typography>}
+              {uploading&&<Box sx={{position:'absolute',inset:0,bgcolor:'rgba(255,255,255,.7)',display:'flex',alignItems:'center',justifyContent:'center'}}><CircularProgress size={28}/></Box>}
+            </Box>
+            <Stack direction="row" spacing={1} sx={{mt:1.5}}>
+              <Button variant="outlined" component="label" disabled={saving||uploading||!imageAllowed}>
+                {editImage?l('Rasmni almashtirish','Заменить картинку','Replace picture'):l('Rasm yuklash','Загрузить картинку','Upload picture')}
+                <input hidden type="file" accept="image/jpeg,image/png" onChange={e=>{void pickImage(e.target.files?.[0]);e.target.value='';}}/>
+              </Button>
+              {editImage&&<Button color="error" disabled={saving||uploading} onClick={()=>setEditImage('')}>{l('Rasmni olib tashlash','Убрать картинку','Remove picture')}</Button>}
+            </Stack>
+          </Box>
+  </>;
 
   return <>
     <PageTitle title={l('Banner','Баннер','Banner')}/>
@@ -1197,10 +1235,10 @@ export function PromotionsPage(){
                 <Typography sx={{fontWeight:850,fontSize:20}}>{l('Bosh sahifa banneri','Баннер главной страницы','Home page banner')}</Typography>
                 <Typography sx={{color:"text.secondary",fontWeight:700}}>{banners.length} {l('ta mahsulot','товаров','products')}</Typography>
               </Stack>
-              <Typography sx={{color:"text.secondary",mt:0.75}}>{l('Quyidagi mahsulotlar mobil ilovaning bosh sahifasida banner sifatida ko‘rsatiladi.','Эти товары отображаются в баннере на главной странице мобильного приложения.','These products are displayed in the mobile app home-page banner.')}</Typography>
+              <Typography sx={{color:"text.secondary",mt:0.75}}>{l('Bannerlar sayt (ninimum.uz) va mobil ilova bosh sahifasida aylanib turadi. Bannerni bosganda uning mahsuloti ochiladi. Saytda maxsus rasm yuklangan banner o‘sha rasm bilan ko‘rinadi (qatordagi 🖼 tugmasi).','Баннеры крутятся на главной сайта (ninimum.uz) и приложения. Нажатие открывает товар баннера. На сайте баннер с загруженной картинкой показывается этой картинкой (кнопка 🖼 в строке).','Banners rotate on the home page of the website (ninimum.uz) and the app. Clicking opens the banner’s product. On the website a banner with an uploaded picture shows that picture (the 🖼 button on a row).')}</Typography>
             </Box>
             {editable&&<Button variant="contained" startIcon={<AddRounded/>} onClick={openAdd} disabled={saving||addableProducts.length===0} sx={{flexShrink:0,alignSelf:{xs:'stretch',sm:'center'}}}>
-              {l('Mahsulotlar qo‘shish','Добавить товары','Add products')}
+              {l('Banner qo‘shish','Добавить баннер','Add banner')}
             </Button>}
           </Stack>
         </Box>
@@ -1209,22 +1247,26 @@ export function PromotionsPage(){
           {banners.length===0
             ?<Box sx={{py:8,px:3,textAlign:'center'}}>
               <Typography sx={{fontWeight:800,fontSize:18}}>{l('Banner hozircha bo‘sh','Баннер пока пуст','The banner is empty')}</Typography>
-              <Typography sx={{color:"text.secondary",mt:1}}>{l('Yuqoridagi “Mahsulotlar qo‘shish” tugmasi orqali bir yoki bir nechta mahsulot tanlang.','Используйте кнопку «Добавить товары» выше, чтобы выбрать один или несколько товаров.','Use the “Add products” button above to select one or more products.')}</Typography>
+              <Typography sx={{color:"text.secondary",mt:1}}>{l('Yuqoridagi “Banner qo‘shish” tugmasi orqali mahsulot va banner rasmini tanlang.','Нажмите «Добавить баннер» выше и выберите товар и картинку.','Use the “Add banner” button above to pick a product and a picture.')}</Typography>
             </Box>
             :<Box className="admin-table-scroll" sx={{overflowX:'auto',WebkitOverflowScrolling:'touch'}}><Table sx={{minWidth:{xs:720,md:'100%'}}}>
-              <TableHead><TableRow><TableCell width={70}>#</TableCell><TableCell>{l('Mahsulot','Товар','Product')}</TableCell><TableCell>{l('Narx','Цена','Price')}</TableCell><TableCell width={110}>{l('Tartib','Порядок','Order')}</TableCell><TableCell align="right" width={230}>{l('Amallar','Действия','Actions')}</TableCell></TableRow></TableHead>
+              <TableHead><TableRow><TableCell width={70}>#</TableCell><TableCell>{l('Mahsulot','Товар','Product')}</TableCell><TableCell>{l('Banner rasmi','Картинка баннера','Banner picture')}</TableCell><TableCell>{l('Narx','Цена','Price')}</TableCell><TableCell width={110}>{l('Tartib','Порядок','Order')}</TableCell><TableCell align="right" width={230}>{l('Amallar','Действия','Actions')}</TableCell></TableRow></TableHead>
               <TableBody>{banners.map((banner,index)=><TableRow key={banner.id??`${banner.product_id}-${index}`} hover onClick={()=>{if(editable)openEdit(index)}} sx={{cursor:editable?'pointer':'default'}}>
                 <TableCell>{index+1}</TableCell>
                 <TableCell><Stack direction="row" sx={{alignItems:"center",columnGap:2.5}}>
                   <Avatar variant="rounded" src={api.imageUrl(banner.image_url)} sx={{width:62,height:62,bgcolor:'grey.100',flexShrink:0}}/>
                   <Box><Typography sx={{fontWeight:750}}>{banner.product_name||'-'}</Typography><Typography variant="body2" sx={{color:"text.secondary"}}>ID: {banner.product_id}</Typography></Box>
                 </Stack></TableCell>
+                <TableCell>{banner.banner_image
+                  ?<Box component="img" src={api.imageUrl(String(banner.banner_image))} alt="" sx={{width:160,aspectRatio:'1240 / 340',objectFit:'cover',borderRadius:1.5,border:'1px solid',borderColor:'divider',display:'block'}}/>
+                  :<Typography variant="body2" sx={{color:'text.secondary'}}>{l('Mahsulot rasmi','Фото товара','Product photo')}</Typography>}</TableCell>
                 <TableCell>{money(products.find(product=>Number(product.id)===Number(banner.product_id))?.price)}</TableCell>
                 <TableCell>{index+1}</TableCell>
                 <TableCell align="right" onClick={event=>event.stopPropagation()}>
                   {editable&&<Stack direction="row" spacing={0.5} sx={{justifyContent:"flex-end"}}>
                     <Tooltip title={l('Yuqoriga','Вверх','Move up')}><span><Button size="small" disabled={saving||index===0} onClick={()=>void moveBanner(index,-1)}>↑</Button></span></Tooltip>
                     <Tooltip title={l('Pastga','Вниз','Move down')}><span><Button size="small" disabled={saving||index===banners.length-1} onClick={()=>void moveBanner(index,1)}>↓</Button></span></Tooltip>
+                    <Tooltip title={l('Banner rasmi','Картинка баннера','Banner picture')}><IconButton color="primary" disabled={saving} onClick={()=>openEdit(index)}><AddPhotoAlternateRounded/></IconButton></Tooltip>
                     <Tooltip title={l('Tahrirlash','Редактировать','Edit')}><IconButton disabled={saving} onClick={()=>openEdit(index)}><EditRounded/></IconButton></Tooltip>
                     <Tooltip title={l('Olib tashlash','Удалить','Remove')}><IconButton color="error" disabled={saving} onClick={()=>void removeBanner(index)}><DeleteRounded/></IconButton></Tooltip>
                   </Stack>}
@@ -1238,7 +1280,7 @@ export function PromotionsPage(){
     {confirmDialog}
 
     <Dialog open={editOpen} onClose={()=>{if(!saving)setEditOpen(false)}} fullWidth maxWidth="md">
-      <DialogTitle>{editIndex===null?l('Bannerga mahsulotlar qo‘shish','Добавить товары в баннер','Add products to banner'):l('Banner mahsulotini tahrirlash','Редактировать товар баннера','Edit banner product')}</DialogTitle>
+      <DialogTitle>{editIndex===null?l('Banner qo‘shish','Добавить баннер','Add banner'):l('Bannerni tahrirlash','Редактировать баннер','Edit banner')}</DialogTitle>
       <DialogContent sx={{pt:'20px!important'}}>
         {editIndex===null?<>
           <Autocomplete
@@ -1266,6 +1308,7 @@ export function PromotionsPage(){
               <IconButton size="small" color="error" onClick={()=>setSelectedProductIds(ids=>ids.filter(id=>id!==Number(product.id)))} disabled={saving}><DeleteRounded fontSize="small"/></IconButton>
             </Box>)}</Stack>
           </Box>}
+          {imageSection}
         </>:<>
           <Autocomplete
             options={editSelectableProducts}
@@ -1280,11 +1323,12 @@ export function PromotionsPage(){
             </li>}
             renderInput={params=><TextField {...params} label={l('Mahsulot','Товар','Product')} placeholder={l('Qidirish...','Поиск...','Search...')}/>}
           />
+          {imageSection}
         </>}
       </DialogContent>
       <DialogActions>
         <Button disabled={saving} onClick={()=>setEditOpen(false)}>{l('Bekor qilish','Отмена','Cancel')}</Button>
-        <Button variant="contained" disabled={saving||(editIndex===null?selectedProductIds.length===0:!editProductId)} onClick={()=>void saveEdit()}>{saving?l('Saqlanmoqda...','Сохранение...','Saving...'):l('Saqlash','Сохранить','Save')}</Button>
+        <Button variant="contained" disabled={saving||uploading||(editIndex===null?selectedProductIds.length===0:!editProductId)} onClick={()=>void saveEdit()}>{saving?l('Saqlanmoqda...','Сохранение...','Saving...'):l('Saqlash','Сохранить','Save')}</Button>
       </DialogActions>
     </Dialog>
 

@@ -210,6 +210,11 @@ export const createPromotion = (token:string,data:Row) => apiRequest<null>(`${m}
 export const updatePromotion = (token:string,id:number,data:Row) => apiRequest<null>(`${m}/promotions/${id}`,{token,method:'PUT',body:JSON.stringify(data)});
 export const listBanners = (token:string) => apiRequest<Row[]>(`${m}/banners`,{token}).then(r=>r.resultData);
 export const replaceBanners = (token:string,data:Row[]) => apiRequest<null>(`${m}/banners`,{token,method:'PUT',body:JSON.stringify(data)});
+/** Banner picture (JPG/PNG up to 5 MB, sent as is; the server makes it a fast JPEG). Answers the stored path + full link. */
+export const uploadBannerImage = async (token:string, file:File) => {
+  const base64=await fileToBase64(file);
+  return apiRequest<Row>(`${m}/banners/image`,{token,method:'POST',body:JSON.stringify({base64})}).then(r=>r.resultData as {banner_image:string;image_url:string});
+};
 export const listCoupons = (token:string) => apiRequest<Row[]>(`${m}/coupons`,{token}).then(r=>r.resultData);
 export const createCoupon = (token:string,data:Row) => apiRequest<null>(`${m}/coupons`,{token,method:'POST',body:JSON.stringify(data)});
 export const updateCoupon = (token:string,id:number,data:Row) => apiRequest<null>(`${m}/coupons/${id}`,{token,method:'PUT',body:JSON.stringify(data)});
